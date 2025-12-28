@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>电力使用统计</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 10px;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #f5f5f5;
+            overflow: hidden;
+        }
+
+        .container {
+            background-color: white;
+            border-radius: 8px;
+            padding: 15px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .date-group {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .date-group label {
+            font-size: 14px;
+            color: #666;
+            width: 70px;
+        }
+
+        input[type="date"] {
+            flex: 1;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+            -webkit-appearance: none;
+        }
+
+        button {
+            width: 100%;
+            padding: 10px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+
+        button:active {
+            background-color: #0056b3;
+        }
+
+        #chart-container {
+            width: 100%;
+            height: 400px;
+            margin-top: 20px;
+        }
+
+        .no-data {
+            text-align: center;
+            color: #999;
+            padding: 40px 0;
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h2>电力使用统计</h2>
+        </div>
+
+        <form action="/" method="GET" class="controls">
+            <div class="date-group">
+                <label>选择日期</label>
+                <select name="date" id="date-select" required>
+                    <option value="{{ .SelectedDate }}">{{ .SelectedDate }}</option>
+                </select>
+            </div>
+            <button type="submit">查询数据</button>
+        </form>
+
+        <div id="chart-container"></div>
+        <div id="no-data" class="no-data">暂无数据</div>
+    </div>
+
+    <script>
+        // 加载可用日期
+        fetch('/dates')
+            .then(response => response.json())
+            .then(data => {
+                const select = document.getElementById('date-select');
+                select.innerHTML = ''; // 清空现有选项
+                data.dates.forEach(date => {
+                    const option = document.createElement('option');
+                    option.value = date;
+                    option.textContent = date;
+                    if (date === '{{ .SelectedDate }}') {
+                        option.selected = true;
+                    }
+                    select.appendChild(option);
+                });
+            })
+            .catch(error => console.error('Error loading dates:', error));
+
+        // 初始化图表
+        var chartDom = document.getElementById('chart-container');
+        var myChart = echarts.init(chartDom);
+        var noDataDom = document.getElementById('no-data');
+
+        // 从 Go Template 获取数据
+        // 使用 JSON 数据生成 JS 对象数组
+        var rawData = {{ .RecordsJSON }};
+
+        // 如果数据是字符串，解析为对象
+        if (typeof rawData === 'string') {
+            try {
+                rawData = JSON.parse(rawData);
+            } catch (e) {
+                console.error('Failed to parse rawData JSON:', e);
+                rawData = [];
+            }
+        }
+
+        // 如果数据为空，创建一个空数组
+        if (!rawData || rawData.length === 0) {
+            rawData = [];
+        }
+
+        if (rawData.length === 0) {
+            chartDom.style.display = 'none';
+            noDataDom.style.display = 'block';
+        } else {
+            chartDom.style.display = 'block';
+            noDataDom.style.display = 'none';
+
+            // 处理数据
+            // 提取时间部分（小时:分钟），不显示日期
+            var times = rawData.map(function (item) {
+                return item.time.split(' ')[1]; // 获取时间部分（HH:MM:SS格式）
+            });
+            var energies = rawData.map(function (item) { return item.energy; });
+            var balances = rawData.map(function (item) { return parseFloat(item.balance); });
+
+            var option = {
+                title: {
+                    text: '每日用电量与余额趋势',
+                    left: 'center',
+                    top: '3%',
+                    textStyle: {
+                        fontSize: 14,
+                        fontWeight: 'normal'
+                    }
+                },
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: {
+                        type: 'cross'
+                    },
+                    formatter: function (params) {
+                        var dataIndex = params[0].dataIndex;
+                        var item = rawData[dataIndex];
+                        var result = item.time + '<br/>';
+                        params.forEach(function (param) {
+                            if (param.seriesName === '用电量') {
+                                result += '用电量: ' + param.value + ' kWh<br/>';
+                            } else if (param.seriesName === '余额') {
+                                result += '余额: ' + item.balance + ' 元<br/>';
+                            }
+                        });
+                        result += '费用: ' + item.money + ' 元';
+                        return result;
+                    }
+                },
+                legend: {
+                    data: ['用电量', '余额'],
+                    orient: 'horizontal',
+                    left: 'center',
+                    top: '8%'
+                },
+                grid: {
+                    left: '8%',
+                    right: '8%',
+                    bottom: '20%',
+                    top: '25%',
+                    containLabel: true
+                },
+                xAxis: [
+                    {
+                        type: 'category',
+                        data: times,
+                        axisTick: {
+                            alignWithLabel: true
+                        },
+                        axisLabel: {
+                            rotate: 0,
+                            interval: 'auto',
+                            fontSize: 11
+                        }
+                    }
+                ],
+                yAxis: [
+                    {
+                        type: 'value',
+                        name: '用电量 (kWh)',
+                        position: 'left',
+                        splitLine: {
+                            lineStyle: {
+                                type: 'dashed'
+                            }
+                        }
+                    },
+                    {
+                        type: 'value',
+                        name: '余额 (元)',
+                        position: 'right',
+                        splitLine: {
+                            show: false
+                        }
+                    }
+                ],
+                series: [
+                    {
+                        name: '用电量',
+                        type: 'bar',
+                        barWidth: '60%',
+                        data: energies,
+                        itemStyle: {
+                            color: '#5470c6',
+                            borderRadius: [4, 4, 0, 0]
+                        },
+                        label: {
+                            show: true,
+                            position: 'top',
+                            formatter: '{c}',
+                            fontSize: 10
+                        }
+                    },
+                    {
+                        name: '余额',
+                        type: 'line',
+                        yAxisIndex: 1,
+                        data: balances,
+                        smooth: true,
+                        symbol: 'circle',
+                        symbolSize: 6,
+                        lineStyle: {
+                            color: '#ee6666',
+                            width: 2
+                        },
+                        itemStyle: {
+                            color: '#ee6666'
+                        },
+                        label: {
+                            show: false
+                        }
+                    }
+                ],
+                dataZoom: [
+                    {
+                        type: 'slider',
+                        xAxisIndex: [0],
+                        start: Math.max(0, ((rawData.length - 10) / rawData.length) * 100), // 默认显示后10个数据点
+                        end: 100,
+                        bottom: '5%'
+                    }
+                ]
+            };
+
+            myChart.setOption(option);
+        }
+
+        // 响应窗口大小变化
+        window.addEventListener('resize', function () {
+            myChart.resize();
+        });
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,17 @@
+[Unit]
+Description=Electricity Monitor Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/emonitor
+ExecStart=/root/emonitor/bin/main
+Restart=always
+EnvironmentFile=/root/emonitor/emonitor.env
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
